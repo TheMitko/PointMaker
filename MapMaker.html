@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Points and Connections Editor</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: Arial, sans-serif;
+            background-color: #f5f5f5;
+        }
+        #map-container {
+            position: relative;
+            width: 100%;
+            max-width: 100%;
+            margin: 0 auto;
+            display: flex;
+            justify-content: center;
+        }
+        #map {
+            width: 100%;
+            height: auto;
+            border: 1px solid #ccc;
+            background-color: white;
+            display: block;
+        }
+        .point {
+            fill: blue;
+            cursor: pointer;
+        }
+        .selected {
+            fill: green;
+        }
+        .capital {
+            fill: red;
+            stroke: yellow;
+            stroke-width: 2;
+        }
+        .connection {
+            stroke: black;
+            stroke-width: 2;
+        }
+        .conn-delete { cursor: pointer; }
+        .conn-delete circle { fill: red; }
+        .conn-delete line { stroke: white; stroke-width: 2; stroke-linecap: round; }
+        #controls {
+            max-width: 1200px;
+            margin: 10px auto;
+            text-align: center;
+            padding: 10px;
+            background-color: white;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+        }
+        #counters {
+            margin-bottom: 10px;
+            font-weight: bold;
+        }
+        button {
+            padding: 8px 16px;
+            margin: 5px;
+            border: none;
+            border-radius: 4px;
+            background-color: #007bff;
+            color: white;
+            cursor: pointer;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        button:disabled {
+            background-color: #ccc;
+            cursor: not-allowed;
+        }
+        #output {
+            width: 100%;
+            height: 100px;
+            margin-top: 10px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            padding: 10px;
+            box-sizing: border-box;
+            font-family: monospace;
+            white-space: pre-wrap;
+        }
+        #context-menu {
+            position: absolute;
+            display: none;
+            background-color: white;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+            z-index: 1000;
+        }
+        #context-menu button {
+            display: block;
+            width: 100%;
+            padding: 8px 16px;
+            background: none;
+            color: black;
+            border: none;
+            text-align: left;
+            cursor: pointer;
+        }
+        #context-menu button:hover {
+            background-color: #f0f0f0;
+        }
+        #country-menu {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            display: none;
+            background-color: white;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            padding: 20px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+            z-index: 1000;
+        }
+        #country-menu input {
+            width: 100%;
+            padding: 8px;
+            margin-bottom: 10px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+        }
+        #country-menu select {
+            width: 100%;
+            padding: 8px;
+            margin-bottom: 10px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+        }
+        #selection-rect {
+            fill: none;
+            stroke: dashed;
+            stroke-width: 2;
+            stroke: blue;
+        }
+    </style>
+</head>
+<body>
+    <div id="map-container">
+        <svg id="map" xmlns="http://www.w3.org/2000/svg">
+            <image id="background-image" width="1200" height="800"></image>
+            <rect id="selection-rect" width="0" height="0"></rect>
+        </svg>
+    </div>
+
+    <div id="controls">
+        <div id="counters">Points: 0 | Countries: 0 | Capitals: 0</div>
+        <input type="file" id="image-upload" accept="image/*" style="margin: 10px; padding: 8px;">
+        <button id="start-points-btn" disabled>Start Point Placement (Phase 1)</button>
+        <button id="proceed-to-connections-btn" disabled>Proceed to Connections (Phase 2)</button>
+        <button id="proceed-to-countries-btn" disabled>Proceed to Countries & Capitals (Phase 3)</button>
+        <button id="finish-btn" disabled>Finish and Generate</button>
+        <button id="create-country-btn" disabled>Create New Country</button>
+        <div id="output" readonly placeholder="Generated code will appear here..."></div>
+    </div>
+
+    <div id="context-menu">
+        <button id="delete-point">Delete Point</button>
+    </div>
+
+    <div id="country-menu">
+        <h3>Assign to Country</h3>
+        <select id="country-select"></select>
+        <button id="assign-country">Assign</button>
+        <button id="cancel-country">Cancel</button>
+    </div>
+
+    <div id="new-country-menu" style="display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: white; padding: 20px; border: 1px solid #ccc; border-radius: 4px; box-shadow: 0 2px 10px rgba(0,0,0,0.2); z-index: 1000;">
+        <h3>Create New Country</h3>
+        <input type="text" id="new-country-name" placeholder="Country Name">
+        <button id="save-new-country">Save</button>
+        <button id="cancel-new-country">Cancel</button>
+    </div>
+
+    <script>
+        const svg = document.getElementById('map');
+        const backgroundImage = document.getElementById('background-image');
+        const imageUpload = document.getElementById('image-upload');
+        const startPointsBtn = document.getElementById('start-points-btn');
+        const proceedToConnectionsBtn = document.getElementById('proceed-to-connections-btn');
+        const proceedToCountriesBtn = document.getElementById('proceed-to-countries-btn');
+        const finishBtn = document.getElementById('finish-btn');
+        const createCountryBtn = document.getElementById('create-country-btn');
+        const outputArea = document.getElementById('output');
+        const counters = document.getElementById('counters');
+        const contextMenu = document.getElementById('context-menu');
+        const deletePointBtn = document.getElementById('delete-point');
+        const countryMenu = document.getElementById('country-menu');
+        const countrySelect = document.getElementById('country-select');
+        const assignCountryBtn = document.getElementById('assign-country');
+        const cancelCountryBtn = document.getElementById('cancel-country');
+        const newCountryMenu = document.getElementById('new-country-menu');
+        const newCountryName = document.getElementById('new-country-name');
+        const saveNewCountryBtn = document.getElementById('save-new-country');
+        const cancelNewCountryBtn = document.getElementById('cancel-new-country');
+        const selectionRect = document.getElementById('selection-rect');
+
+        let points = [];
+        let connections = [];
+        let countries = new Set();
+        let pointIdCounter = 1;
+        let phase = 0;
+        let selectedPoints = [];
+        let currentPoint = null;
+        let selectedGroup = [];
+        let isDragging = false;
+        let startX, startY;
+        let imageWidth = 1200;
+        let imageHeight = 800;
+
+        function updateCounters() {
+            const numPoints = points.length;
+            const numCountries = countries.size;
+            const numCapitals = points.filter(p => p.capital).length;
+            counters.textContent = `Points: ${numPoints} | Countries: ${numCountries} | Capitals: ${numCapitals}`;
+        }
+
+        function renderEditor() {
+            // Clear existing connections and points
+            svg.querySelectorAll('.connection, .point, .conn-delete').forEach(el => el.remove());
+
+            // Render connections
+            connections.forEach(([from, to]) => {
+                const pointA = points.find(p => p.id === from);
+                const pointB = points.find(p => p.id === to);
+                if (pointA && pointB) {
+                    // main connection line
+                    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+                    line.setAttribute('class', 'connection');
+                    line.setAttribute('x1', pointA.x);
+                    line.setAttribute('y1', pointA.y);
+                    line.setAttribute('x2', pointB.x);
+                    line.setAttribute('y2', pointB.y);
+                    svg.insertBefore(line, selectionRect); // Before rect
+
+                    // only add the delete control during phase 2 (connections phase)
+                    if (phase === 2) {
+                        const cx = (pointA.x + pointB.x) / 2;
+                        const cy = (pointA.y + pointB.y) / 2;
+                        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+                        g.setAttribute('class', 'conn-delete');
+
+                        const btn = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                        btn.setAttribute('cx', cx);
+                        btn.setAttribute('cy', cy);
+                        btn.setAttribute('r', 8);
+                        g.appendChild(btn);
+
+                        const x1 = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+                        x1.setAttribute('x1', cx - 5);
+                        x1.setAttribute('y1', cy - 5);
+                        x1.setAttribute('x2', cx + 5);
+                        x1.setAttribute('y2', cy + 5);
+                        g.appendChild(x1);
+
+                        const x2 = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+                        x2.setAttribute('x1', cx + 5);
+                        x2.setAttribute('y1', cy - 5);
+                        x2.setAttribute('x2', cx - 5);
+                        x2.setAttribute('y2', cy + 5);
+                        g.appendChild(x2);
+
+                        // clicking the delete control removes the connection
+                        g.addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            e.preventDefault();
+                            removeConnection(from, to);
+                        });
+
+                        svg.insertBefore(g, selectionRect);
+                    }
+                }
+            });
+
+            // Render points
+            points.forEach(point => {
+                const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                circle.setAttribute('class', `point ${point.capital ? 'capital' : ''}`);
+                circle.setAttribute('id', point.id);
+                circle.setAttribute('cx', point.x);
+                circle.setAttribute('cy', point.y);
+                circle.setAttribute('r', 10);
+                svg.appendChild(circle);
+
+                circle.addEventListener('click', (e) => handlePointClick(point, e));
+            });
+        }
+
+        let lastClickTime = 0;
+        function handlePointClick(point, event) {
+            if (phase === 2) { // Connections phase
+                selectedPoints.push(point);
+                highlightPoint(point.id, true);
+                if (selectedPoints.length === 2) {
+                    const [p1, p2] = selectedPoints;
+                    if (p1.id !== p2.id && !connections.some(([a, b]) => (a === p1.id && b === p2.id) || (a === p2.id && b === p1.id))) {
+                        connections.push([p1.id, p2.id]);
+                    }
+                    selectedPoints.forEach(p => highlightPoint(p.id, false));
+                    selectedPoints = [];
+                    renderEditor();
+                }
+            } else if (phase === 3) { // Countries/capitals phase
+                currentPoint = point;
+                // Prepare single-point selection so the user can assign this point to a country
+                selectedGroup = [point];
+                updateCountrySelect(); // ensure latest countries are listed
+                // If there are countries, open the assign UI; otherwise show the small context menu (delete)
+                if (countries.size > 0) {
+                    contextMenu.style.display = 'none';
+                    countryMenu.style.display = 'block';
+                } else {
+                    // fallback: show delete context menu if no countries exist yet
+                    contextMenu.style.left = `${event.clientX}px`;
+                    contextMenu.style.top = `${event.clientY}px`;
+                    contextMenu.style.display = 'block';
+                }
+            }
+        }
+
+        function highlightPoint(id, highlight) {
+            const circle = svg.querySelector(`#${id}`);
+            if (circle) {
+                if (highlight) {
+                    circle.classList.add('selected');
+                } else {
+                    circle.classList.remove('selected');
+                }
+            }
+        }
+
+        // Image upload handler
+        imageUpload.addEventListener('change', (event) => {
+            const file = event.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        imageWidth = img.width;
+                        imageHeight = img.height;
+                        backgroundImage.setAttribute('href', e.target.result);
+                        backgroundImage.setAttribute('width', imageWidth);
+                        backgroundImage.setAttribute('height', imageHeight);
+                        svg.setAttribute('viewBox', `0 0 ${imageWidth} ${imageHeight}`);
+                        svg.setAttribute('width', imageWidth);
+                        svg.setAttribute('height', imageHeight);
+                        startPointsBtn.disabled = false;
+                    };
+                    img.src = e.target.result;
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+
+        // Phase 1: Point placement
+        startPointsBtn.addEventListener('click', () => {
+            phase = 1;
+            startPointsBtn.disabled = true;
+            proceedToConnectionsBtn.disabled = false;
+            alert('Click on the map to place points.');
+        });
+
+        // Proceed to Phase 2
+        proceedToConnectionsBtn.addEventListener('click', () => {
+            phase = 2;
+            proceedToConnectionsBtn.disabled = true;
+            proceedToCountriesBtn.disabled = false;
+            alert('Click two points to add a bidirectional connection.');
+            renderEditor(); // show delete controls immediately
+        });
+
+        // Proceed to Phase 3
+        proceedToCountriesBtn.addEventListener('click', () => {
+            phase = 3;
+            proceedToCountriesBtn.disabled = true;
+            finishBtn.disabled = false;
+            createCountryBtn.disabled = false;
+            alert('Drag to select points for countries. Click points for capital/delete.');
+            renderEditor(); // remove delete controls now that connections should be permanent
+        });
+
+        // Finish and generate
+        finishBtn.addEventListener('click', () => {
+            const pointsData = points.map(p => ({
+                id: p.id,
+                x: p.x,
+                y: p.y,
+                connections: p.connections || [],
+                country: p.country || null,
+                capital: p.capital || false
+            }));
+            // Populate connections bidirectionally
+            connections.forEach(([from, to]) => {
+                const fromPoint = pointsData.find(p => p.id === from);
+                const toPoint = pointsData.find(p => p.id === to);
+                if (fromPoint && !fromPoint.connections.includes(to)) fromPoint.connections.push(to);
+                if (toPoint && !toPoint.connections.includes(from)) toPoint.connections.push(from);
+            });
+            const code = `const pointsData = ${JSON.stringify(pointsData, null, 2)};\n`;
+            
+            // Create blob and download
+            const blob = new Blob([code], { type: 'text/javascript' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'pointsData.js';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            
+            alert('File downloaded as pointsData.js');
+        });
+
+        // Create new country
+        createCountryBtn.addEventListener('click', () => {
+            newCountryMenu.style.display = 'block';
+        });
+
+        saveNewCountryBtn.addEventListener('click', () => {
+            const name = newCountryName.value.trim();
+            if (name && !countries.has(name)) {
+                countries.add(name);
+                updateCountrySelect();
+                updateCounters();
+            }
+            newCountryName.value = '';
+            newCountryMenu.style.display = 'none';
+        });
+
+        cancelNewCountryBtn.addEventListener('click', () => {
+            newCountryMenu.style.display = 'none';
+        });
+
+        function updateCountrySelect() {
+            countrySelect.innerHTML = '';
+            [...countries].forEach(country => {
+                const option = document.createElement('option');
+                option.value = country;
+                option.textContent = country;
+                countrySelect.appendChild(option);
+            });
+        }
+
+        // Context menu actions
+        deletePointBtn.addEventListener('click', () => {
+            if (currentPoint) {
+                points = points.filter(p => p.id !== currentPoint.id);
+                connections = connections.filter(([from, to]) => from !== currentPoint.id && to !== currentPoint.id);
+                renderEditor();
+                updateCounters();
+            }
+            contextMenu.style.display = 'none';
+        });
+
+        // Hide context menu on click outside
+        document.addEventListener('click', (e) => {
+            if (!contextMenu.contains(e.target)) {
+                contextMenu.style.display = 'none';
+            }
+        });
+
+        // Right-click to delete point in Phase 1
+        svg.addEventListener('contextmenu', (event) => {
+            if (phase === 1) {
+                event.preventDefault();
+                const target = event.target;
+                if (target.classList.contains('point')) {
+                    const pointId = target.getAttribute('id');
+                    points = points.filter(p => p.id !== pointId);
+                    renderEditor();
+                    updateCounters();
+                }
+            } else if (phase === 3) {
+                event.preventDefault();
+                const target = event.target;
+                if (target.classList.contains('point')) {
+                    const point = points.find(p => p.id === target.getAttribute('id'));
+                    if (point) {
+                        point.capital = !point.capital;
+                        renderEditor();
+                        updateCounters();
+                    }
+                }
+            }
+        });
+
+        // Point placement in Phase 1
+        svg.addEventListener('click', (event) => {
+            if (phase === 1) {
+                const rect = svg.getBoundingClientRect();
+                const x = (event.clientX - rect.left) * (imageWidth / rect.width);
+                const y = (event.clientY - rect.top) * (imageHeight / rect.height);
+
+                // Check if click is within image bounds
+                if (x >= 0 && x <= imageWidth && y >= 0 && y <= imageHeight) {
+                    const id = `point${pointIdCounter++}`;
+                    points.push({ id, x, y, connections: [], country: null, capital: false });
+                    renderEditor();
+                    updateCounters();
+                } else {
+                    alert('Points must be placed within the image.');
+                }
+            }
+        });
+
+        // Dragging for selection in Phase 3
+        svg.addEventListener('mousedown', (event) => {
+            if (phase === 3 && event.button === 0) {
+                const rect = svg.getBoundingClientRect();
+                startX = (event.clientX - rect.left) * (imageWidth / rect.width);
+                startY = (event.clientY - rect.top) * (imageHeight / rect.height);
+                isDragging = true;
+                selectionRect.setAttribute('x', startX);
+                selectionRect.setAttribute('y', startY);
+                selectionRect.setAttribute('width', 0);
+                selectionRect.setAttribute('height', 0);
+            }
+        });
+
+        svg.addEventListener('mousemove', (event) => {
+            if (isDragging) {
+                const rect = svg.getBoundingClientRect();
+                const endX = (event.clientX - rect.left) * (imageWidth / rect.width);
+                const endY = (event.clientY - rect.top) * (imageHeight / rect.height);
+                const width = Math.abs(endX - startX);
+                const height = Math.abs(endY - startY);
+                const x = Math.min(startX, endX);
+                const y = Math.min(startY, endY);
+                selectionRect.setAttribute('x', x);
+                selectionRect.setAttribute('y', y);
+                selectionRect.setAttribute('width', width);
+                selectionRect.setAttribute('height', height);
+            }
+        });
+
+        svg.addEventListener('mouseup', (event) => {
+            if (isDragging) {
+                isDragging = false;
+                const x = parseFloat(selectionRect.getAttribute('x'));
+                const y = parseFloat(selectionRect.getAttribute('y'));
+                const width = parseFloat(selectionRect.getAttribute('width'));
+                const height = parseFloat(selectionRect.getAttribute('height'));
+                selectedGroup = points.filter(p => {
+                    return p.x >= x && p.x <= x + width && p.y >= y && p.y <= y + height;
+                });
+                selectionRect.setAttribute('width', 0);
+                selectionRect.setAttribute('height', 0);
+                if (selectedGroup.length > 0 && countries.size > 0) {
+                    countryMenu.style.display = 'block';
+                } else if (countries.size === 0) {
+                    alert('Create a country first.');
+                }
+            }
+        });
+
+        assignCountryBtn.addEventListener('click', () => {
+            const country = countrySelect.value;
+            selectedGroup.forEach(point => {
+                point.country = country;
+            });
+            countryMenu.style.display = 'none';
+            selectedGroup = [];
+        });
+
+        cancelCountryBtn.addEventListener('click', () => {
+            countryMenu.style.display = 'none';
+            selectedGroup = [];
+        });
+
+        // remove connection helper — removes from connections[] and from per-point connections if present
+        function removeConnection(aId, bId) {
+            // remove either orientation
+            connections = connections.filter(([f, t]) => !( (f === aId && t === bId) || (f === bId && t === aId) ));
+
+            // also remove from points' connections arrays if they exist
+            const pa = points.find(p => p.id === aId);
+            const pb = points.find(p => p.id === bId);
+            if (pa && Array.isArray(pa.connections)) {
+                pa.connections = pa.connections.filter(id => id !== bId);
+            }
+            if (pb && Array.isArray(pb.connections)) {
+                pb.connections = pb.connections.filter(id => id !== aId);
+            }
+
+            renderEditor();
+            updateCounters();
+        }
+
+        // Initialize
+        updateCounters();
+        renderEditor();
+    </script>
+</body>
+</html>
