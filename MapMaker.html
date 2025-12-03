@@ -174,6 +174,7 @@
     <div id="new-country-menu" style="display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: white; padding: 20px; border: 1px solid #ccc; border-radius: 4px; box-shadow: 0 2px 10px rgba(0,0,0,0.2); z-index: 1000;">
         <h3>Create New Country</h3>
         <input type="text" id="new-country-name" placeholder="Country Name">
+        <input type="color" id="new-country-color" value="#FF5733">
         <button id="save-new-country">Save</button>
         <button id="cancel-new-country">Cancel</button>
     </div>
@@ -197,13 +198,14 @@
         const cancelCountryBtn = document.getElementById('cancel-country');
         const newCountryMenu = document.getElementById('new-country-menu');
         const newCountryName = document.getElementById('new-country-name');
+        const newCountryColor = document.getElementById('new-country-color');
         const saveNewCountryBtn = document.getElementById('save-new-country');
         const cancelNewCountryBtn = document.getElementById('cancel-new-country');
         const selectionRect = document.getElementById('selection-rect');
 
         let points = [];
         let connections = [];
-        let countries = new Set();
+        let countries = new Map(); // now stores {name: color}
         let pointIdCounter = 1;
         let phase = 0;
         let selectedPoints = [];
@@ -281,11 +283,30 @@
             // Render points
             points.forEach(point => {
                 const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-                circle.setAttribute('class', `point ${point.capital ? 'capital' : ''}`);
+                
+                // Determine point color
+                let pointClass = 'point';
+                let fillColor = 'blue';
+                
+                if (phase === 3) {
+                    // In phase 3, points are gray by default
+                    fillColor = '#cccccc';
+                    // If point is assigned to a country, use country color
+                    if (point.country && countries.has(point.country)) {
+                        fillColor = countries.get(point.country);
+                    }
+                }
+                
+                if (point.capital) {
+                    pointClass = 'point capital';
+                }
+                
+                circle.setAttribute('class', pointClass);
                 circle.setAttribute('id', point.id);
                 circle.setAttribute('cx', point.x);
                 circle.setAttribute('cy', point.y);
                 circle.setAttribute('r', 10);
+                circle.style.fill = fillColor;
                 svg.appendChild(circle);
 
                 circle.addEventListener('click', (e) => handlePointClick(point, e));
@@ -426,12 +447,14 @@
 
         saveNewCountryBtn.addEventListener('click', () => {
             const name = newCountryName.value.trim();
+            const color = newCountryColor.value;
             if (name && !countries.has(name)) {
-                countries.add(name);
+                countries.set(name, color);
                 updateCountrySelect();
                 updateCounters();
             }
             newCountryName.value = '';
+            newCountryColor.value = '#FF5733';
             newCountryMenu.style.display = 'none';
         });
 
@@ -441,12 +464,24 @@
 
         function updateCountrySelect() {
             countrySelect.innerHTML = '';
-            [...countries].forEach(country => {
+            [...countries.entries()].forEach(([countryName, countryColor]) => {
                 const option = document.createElement('option');
-                option.value = country;
-                option.textContent = country;
+                option.value = countryName;
+                option.textContent = `● ${countryName}`;
+                option.style.backgroundColor = countryColor;
+                option.style.color = getContrastColor(countryColor);
+                option.style.paddingLeft = '20px';
                 countrySelect.appendChild(option);
             });
+        }
+
+        // Helper to determine if text should be white or black based on background color
+        function getContrastColor(hexColor) {
+            const r = parseInt(hexColor.substr(1, 2), 16);
+            const g = parseInt(hexColor.substr(3, 2), 16);
+            const b = parseInt(hexColor.substr(5, 2), 16);
+            const brightness = (r * 299 + g * 587 + b * 114) / 1000;
+            return brightness > 128 ? '#000000' : '#FFFFFF';
         }
 
         // Context menu actions
@@ -568,6 +603,8 @@
             });
             countryMenu.style.display = 'none';
             selectedGroup = [];
+            renderEditor();
+            updateCounters();
         });
 
         cancelCountryBtn.addEventListener('click', () => {
